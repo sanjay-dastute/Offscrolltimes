@@ -24,7 +24,7 @@ export async function getAdminDashboard(db: D1Database) {
   const [subscriptions, payments, fulfilments, editions, eligibility, products, options, discounts, zones, content, enquiries, audits, promotionReports, analyticsEvents] = await Promise.all([
     db.prepare(`SELECT id, owner_id customer_id, plan_name, duration_months, quantity, status, currency,
       amount_minor, contact_email, contact_phone, delivery_address_json, starts_at, ends_at, paid_through_at,
-      next_dispatch_at, copies_total, copies_fulfilled, entitlement_status, pricing_snapshot_json, created_at, payment_provider, renewal_enabled, renewal_at, renewal_amount_minor,
+      next_dispatch_at, copies_total, copies_fulfilled, entitlement_status, pricing_snapshot_json, created_at, payment_provider, renewal_enabled, renewal_at, renewal_amount_minor, admin_notes, is_gift, gift_from, gift_message,
       (SELECT razorpay_subscription_id FROM razorpay_recurring_subscriptions recurring WHERE recurring.subscription_id=customer_subscriptions.id ORDER BY recurring.created_at DESC LIMIT 1) razorpay_subscription_id
       FROM customer_subscriptions WHERE owner_id NOT IN (SELECT owner_id FROM users WHERE account_state='deleted')
         AND EXISTS (SELECT 1 FROM customer_payments paid WHERE paid.subscription_id=customer_subscriptions.id AND paid.status='paid')
@@ -99,7 +99,7 @@ export async function getAdminDashboard(db: D1Database) {
   }
   return {
     inventoryEntries:(await db.prepare('SELECT i.*,e.label edition_label,e.issue_number FROM edition_inventory_entries i JOIN editions e ON e.id=i.edition_id ORDER BY i.created_at DESC').all()).results,
-    refundRequests:(await db.prepare("SELECT r.id,r.subscription_id,r.payment_id,r.created_at,p.amount_minor,p.currency,s.contact_email FROM customer_refund_requests r JOIN customer_payments p ON p.id=r.payment_id JOIN customer_subscriptions s ON s.id=r.subscription_id WHERE r.status='pending' ORDER BY r.created_at DESC").all()).results,
+    refundRequests:(await db.prepare("SELECT r.id,r.subscription_id,r.payment_id,r.created_at,p.amount_minor,p.currency,s.contact_email FROM customer_refund_requests r JOIN customer_payments p ON p.id=r.payment_id JOIN customer_subscriptions s ON s.id=r.subscription_id WHERE r.status='pending' AND p.status='paid' AND NOT EXISTS(SELECT 1 FROM refunds f WHERE f.payment_id=r.payment_id) AND s.status NOT IN ('refunded','cancelled') AND s.entitlement_status<>'refunded' ORDER BY r.created_at DESC").all()).results,
     visitorLocations: (await db.prepare(`WITH ranked AS (SELECT v.country_code,v.region_name,v.region_code,ROW_NUMBER() OVER (PARTITION BY COALESCE(v.account_key,v.device_key) ORDER BY v.created_at,v.device_key) position FROM analytics_visitors v WHERE EXISTS (SELECT 1 FROM first_party_analytics_events e WHERE e.visitor_key=v.device_key AND e.event_name='page_view')) SELECT country_code country,region_name state,region_code stateCode,COUNT(*) viewers FROM ranked WHERE position=1 GROUP BY country_code,region_name,region_code ORDER BY viewers DESC,country_code,region_name`).all()).results,
     deletionRequests: (await db.prepare("SELECT COUNT(*) total FROM customer_privacy_requests WHERE request_type='deletion' AND status IN ('received','reviewing')").first<{total:number}>())?.total ?? 0,
     referralSettings: referralSettings ?? { discount_basis_points: 0, updated_at: 0 },
@@ -439,16 +439,56 @@ export async function dispatchRows(db: D1Database, editionId: string, asOf?:numb
 }
 
 export async function activePaidDeliveryRows(db:D1Database, asOf = Date.now()){
-  const rows=await db.prepare(`SELECT s.id fulfilment_id, s.contact_email, s.quantity, s.status subscription_status, s.ends_at,
+  // Paid pre-orders are printable before service starts; dispatch eligibility is handled separately above.
+  const rows=await db.prepare(`SELECT s.id fulfilment_id, s.contact_email, s.quantity, s.status subscription_status, s.ends_at,s.delivery_address_json,s.is_gift,a.id address_id,
     COALESCE(a.name,c.display_name,'') recipient_name, COALESCE(a.line1,'') line1, a.line2, COALESCE(a.city,'') city,
     a.region, a.postal_code postal_code, a.country, COALESCE(c.phone,s.contact_phone,'') contact_phone
     FROM customer_subscriptions s
-    JOIN customers c ON c.user_id=(SELECT id FROM users WHERE owner_id=s.owner_id)
+    LEFT JOIN customers c ON c.user_id=(SELECT id FROM users WHERE owner_id=s.owner_id)
     LEFT JOIN addresses a ON a.id=(SELECT id FROM addresses WHERE customer_id=c.id AND address_type='delivery' AND active_to IS NULL ORDER BY version DESC LIMIT 1)
     WHERE s.status='active' AND s.entitlement_status='paid'
-      AND s.starts_at IS NOT NULL AND s.starts_at <= ?
       AND COALESCE(s.paid_through_at,s.ends_at,0) > ?
       AND EXISTS(SELECT 1 FROM customer_payments p WHERE p.subscription_id=s.id AND p.status='paid')
-    ORDER BY recipient_name,s.id`).bind(asOf,asOf).all<{fulfilment_id:string;contact_email:string|null;quantity:number;subscription_status:string;ends_at:number|null;recipient_name:string;line1:string;line2:string|null;city:string;region:string|null;postal_code:string|null;country:string|null;contact_phone:string|null}>()
-  return rows.results.map(row=>({...row,edition_label:'',address:{name:row.recipient_name,line1:row.line1,line2:row.line2??undefined,city:row.city,region:row.region??undefined,postalCode:row.postal_code??'',country:row.country??''}}))
+      AND NOT EXISTS(SELECT 1 FROM users u WHERE u.owner_id=s.owner_id AND u.account_state IN ('deleted','restricted'))
+    ORDER BY recipient_name,s.id`).bind(asOf).all<{fulfilment_id:string;contact_email:string|null;quantity:number;subscription_status:string;ends_at:number|null;delivery_address_json:string|null;is_gift:number;address_id:string|null;recipient_name:string;line1:string;line2:string|null;city:string;region:string|null;postal_code:string|null;country:string|null;contact_phone:string|null}>()
+  return rows.results.map(row=>({...row,edition_label:'',address:row.address_id&&!row.is_gift?{name:row.recipient_name,line1:row.line1,line2:row.line2??undefined,city:row.city,region:row.region??undefined,postalCode:row.postal_code??'',country:row.country??''}:parseAddress(row.delivery_address_json)}))
+    .filter((row):row is typeof row & {address:CustomerAddress}=>Boolean(row.address?.name&&row.address.line1&&row.address.city&&row.address.postalCode&&row.address.country))
+}
+
+// Editions are printed from the direct delivery list rather than per-row
+// fulfilment tracking, so once an edition's dispatch date passes every
+// subscription that was paid and in term at dispatch is recorded as fulfilled.
+// Idempotent: one fulfilment row per (subscription, edition) and one pass per edition.
+export async function recordCompletedDispatches(db:D1Database, now=Date.now()){
+  const editions=await db.prepare(`SELECT id,label,dispatch_at FROM editions WHERE deleted_at IS NULL AND fulfilment_recorded_at IS NULL AND dispatch_at<=? ORDER BY dispatch_at`).bind(now).all<{id:string;label:string;dispatch_at:number}>()
+  let recorded=0
+  for(const edition of editions.results){
+    const subscriptions=await db.prepare(`SELECT s.id,s.owner_id FROM customer_subscriptions s
+      WHERE s.status='active' AND s.entitlement_status='paid' AND s.copies_fulfilled<s.copies_total
+        AND COALESCE(s.paid_through_at,s.ends_at,0)>?
+        AND EXISTS(SELECT 1 FROM customer_payments p WHERE p.subscription_id=s.id AND p.status='paid' AND COALESCE(p.paid_at,p.created_at)<=?)
+        AND NOT EXISTS(SELECT 1 FROM users u WHERE u.owner_id=s.owner_id AND u.account_state IN ('deleted','restricted'))`)
+      .bind(edition.dispatch_at,edition.dispatch_at).all<{id:string;owner_id:string}>()
+    for(const row of subscriptions.results){
+      const inserted=await db.prepare(`INSERT INTO customer_fulfilments(id,subscription_id,owner_id,edition_label,status,dispatched_at,created_at,updated_at)
+        VALUES(?,?,?,?,'dispatched',?,?,?) ON CONFLICT(subscription_id,edition_label) DO NOTHING`)
+        .bind(`${edition.id}_${row.id}`,row.id,row.owner_id,edition.label,edition.dispatch_at,now,now).run()
+      if((inserted.meta.changes??0)!==1)continue
+      recorded++
+      // Recurring (renewal-enabled) subscriptions stay active so the next renewal payment is accepted.
+      await db.prepare(`UPDATE customer_subscriptions SET copies_fulfilled=MIN(copies_total,copies_fulfilled+quantity),updated_at=? WHERE id=?`).bind(now,row.id).run()
+      await db.prepare(`UPDATE customer_subscriptions SET status='completed',entitlement_status='exhausted',updated_at=?
+        WHERE id=? AND copies_fulfilled>=copies_total AND COALESCE(renewal_enabled,0)=0`).bind(now,row.id).run()
+    }
+    await db.prepare(`UPDATE editions SET fulfilment_recorded_at=?,updated_at=? WHERE id=?`).bind(now,now,edition.id).run()
+    await audit(db,'system','edition.dispatch_recorded','edition',edition.id,{subscriptions:subscriptions.results.length}).catch(()=>console.error('dispatch_recording_audit_failed'))
+  }
+  return recorded
+}
+
+export async function updateSubscriptionNotes(db:D1Database,actor:string,subscriptionId:string,notes:string){
+  const result=await db.prepare(`UPDATE customer_subscriptions SET admin_notes=?,updated_at=? WHERE id=?`).bind(notes,Date.now(),subscriptionId).run()
+  if((result.meta.changes??0)!==1)return false
+  await audit(db,actor,'subscription.notes_updated','subscription',subscriptionId,{length:notes.length})
+  return true
 }

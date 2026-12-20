@@ -56,6 +56,8 @@ export async function razorpayCheckout(request:Request){
     const idempotencyKey=safe(body.idempotencyKey,100)
     if(!/^\+?[0-9 ()-]{7,30}$/.test(phone)||!delivery||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||body.acceptTerms!==true||!/^[A-Za-z0-9_-]{16,100}$/.test(idempotencyKey))return json({error:'Complete contact, address and accept the terms.'},422)
     const discountCode=safe(body.discountCode,50)
+    const giftInput=body.gift&&typeof body.gift==='object'?body.gift as Record<string,unknown>:null
+    const gift=giftInput?{from:safe(giftInput.from,100)||null,message:safe(giftInput.message,300)||null}:null
     if(discountCode&&!await allowRequest(request,'coupon_apply',20,60*60*1000,session.user.id))return json({error:'Too many promotional-code attempts. Try again later.'},429)
     const quote=await calculatePricing(db,{durationMonths,quantity,countryCode:delivery.country,discountCode,userId:session.user.id,now:Date.now()})
     if(!quote)return json({error:'This selection cannot be priced.'},422)
@@ -67,12 +69,13 @@ export async function razorpayCheckout(request:Request){
     await db.prepare(`UPDATE customer_subscriptions SET renewal_enabled=0 WHERE id=?`).bind(subscriptionId).run()
     await saveCustomerCheckoutDetails(db,{id:subscriptionId,userId:session.user.id,email,address:delivery,now})
     await db.prepare(`UPDATE customer_subscriptions SET contact_phone=? WHERE id=?`).bind(phone,subscriptionId).run()
+    if(gift)await db.prepare(`UPDATE customer_subscriptions SET is_gift=1,gift_from=?,gift_message=? WHERE id=?`).bind(gift.from,gift.message,subscriptionId).run()
     let order:Record<string,any>
     try{order=await createRazorpayOrder({amount:quote.totalMinor,currency:quote.currency,receipt:subscriptionId,notes:{subscription_id:subscriptionId,user_id:session.user.id}})}
     catch(error){if(error instanceof RazorpayApiError)return json({error:error.status===401?'Razorpay credentials were rejected.':'Payment service is unavailable. Please try again.'},error.status===401?401:500);throw error}
     if(typeof order.id!=='string'||order.amount!==quote.totalMinor||order.currency!==quote.currency)return json({error:'Payment service returned an invalid order.'},502)
     await db.prepare(`INSERT INTO razorpay_orders(id,subscription_id,owner_id,razorpay_order_id,status,amount_minor,currency,pricing_snapshot_json,terms_accepted_at,created_at,updated_at,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),subscriptionId,session.user.id,order.id,'created',quote.totalMinor,quote.currency,JSON.stringify(quote),now,now,now,idempotencyKey).run()
-    await recordCustomerOrder(db,{userId:session.user.id,email,phone,subscriptionId,providerOrderId:order.id,currency:quote.currency,amountMinor:quote.totalMinor,pricingSnapshot:quote,address:delivery,termsAcceptedAt:now})
+    await recordCustomerOrder(db,{userId:session.user.id,email,phone,subscriptionId,providerOrderId:order.id,currency:quote.currency,amountMinor:quote.totalMinor,pricingSnapshot:quote,address:delivery,termsAcceptedAt:now,updateProfileAddress:!gift})
     return json({ok:true,keyId:razorpayPublicKey(),orderId:order.id,subscriptionId,amount:quote.totalMinor,currency:quote.currency,quote})
   }
   if(action==='record_state'){

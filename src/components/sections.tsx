@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   HOW_IT_WORKS,
   PLANS,
@@ -31,9 +32,7 @@ export function Hero() {
         <div className="hero-reveal text-center md:text-left">
           <p className={`${EYEBROW} text-graphite`}>A FRESH ISSUE EVERY MONTH</p>
           <h1 className="m-0 font-display text-[clamp(2.3rem,6.4vw,3.8rem)] leading-[0.98] font-bold tracking-[-0.03em] text-balance">
-            A NEWSPAPER
-            <br />
-            WITH NO NEWS.
+            THE WORLD'S FIRST MINI GAME NEWSPAPER.
           </h1>
           <p className="mx-auto mt-4 max-w-[46ch] font-display text-[clamp(1.15rem,2vw,1.4rem)] font-semibold md:mx-0">
             Just puzzles, games, trivia, laughs and fun facts.
@@ -43,6 +42,12 @@ export function Hero() {
             packed with things to play.
           </p>
           <p className="mx-auto mt-3 max-w-[46ch] font-display text-[1.05rem] font-semibold md:mx-0">No news. No scrolling. Just fun.</p>
+          <div className="mx-auto mt-6 max-w-[46ch] md:mx-0">
+            <ul className="mt-3 list-disc space-y-2 pl-5 text-left leading-relaxed text-graphite-soft">
+              <li>A newspaper reimagined entirely around games, puzzles and entertainment.</li>
+              <li>It is not another magazine to browse or an activity book to finish it is a newspaper to play.</li>
+            </ul>
+          </div>
           <NextIssueNotice />
           <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-4 md:justify-start">
             <a href="#plans" className={CTA}>
@@ -236,7 +241,26 @@ export function HowItWorks() {
   );
 }
 
+/** Plans tied to a promotion are shown only while that offer is active in the admin panel. */
+export function useVisiblePlans() {
+  const [active, setActive] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/pricing?catalog=1")
+      .then((r) => (r.ok ? (r.json() as Promise<{ activePromotions?: string[] }>) : null))
+      .then((body: { activePromotions?: string[] } | null) => {
+        if (live && body?.activePromotions) setActive(body.activePromotions);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return PLANS.filter((plan) => !plan.promotion || active.includes(plan.promotion));
+}
+
 export function Plans() {
+  const plans = useVisiblePlans();
   return (
     <section id="plans" className="border-b border-graphite bg-paper scroll-mt-24">
       <Reveal className={`${SHELL} py-14 md:py-20 lg:py-24`}>
@@ -246,7 +270,7 @@ export function Plans() {
         </h2>
 
         <div className="mt-10 grid gap-6 md:mt-14 md:grid-cols-2 xl:grid-cols-4">
-          {PLANS.map((plan) => (
+          {plans.map((plan) => (
             <article
               key={plan.key}
               className={`relative flex flex-col rounded-2xl border p-7 md:p-8 ${

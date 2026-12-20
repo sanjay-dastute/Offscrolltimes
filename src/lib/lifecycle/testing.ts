@@ -36,11 +36,8 @@ const MIGRATION_FILES = [
   '0028_customer_directory.sql',
   '0029_newsletter_signups.sql',
   '0030_stripe_subscriptions.sql',
-  '0031_stripe_reconciliation.sql',
-  '0032_stripe_cancellation_refunds.sql',
   '0033_exact_plan_pricing.sql',
   '0034_exact_plan_rates.sql',
-  '0035_remove_stripe.sql',
   '0036_edition_inventory.sql',
   '0037_regional_pricing.sql',
   '0038_answer_sheets.sql',
@@ -60,6 +57,7 @@ const MIGRATION_FILES = [
   '0051_poll_inventory.sql',
   '0052_manual_inventory_edits.sql',
   '0053_manual_inventory_delete.sql',
+  '0054_fulfilment_notes_gifts.sql',
 ]
 
 export function createTestD1(): D1Database {

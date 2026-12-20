@@ -14,7 +14,7 @@ import { reconcileRazorpayPayments } from '#/lib/razorpay-reconciliation.server'
 import { RazorpayApiError, updateRazorpaySubscriptionStart } from '#/lib/razorpay.server'
 import {
   activePaidDeliveryRows, audit, createEdition, deleteEdition, dispatchRows, generateEditionEligibility, getAdminDashboard, lockEdition, overrideEditionEligibility,
-  updateAdminAddress, updateEdition, updateEnquiry, updateFulfilment, updateSubscriptionStatus, upsertCatalog, upsertContent,
+  updateAdminAddress, updateEdition, updateEnquiry, updateFulfilment, updateSubscriptionNotes, updateSubscriptionStatus, upsertCatalog, upsertContent,
 } from './store.server'
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,160}$/
@@ -234,6 +234,18 @@ export async function mutateAdmin(request: Request) {
       const subscriptionId = text(body.subscriptionId), status = text(body.status, 30), reason = text(body.reason, 500)
       if (!SAFE_ID.test(subscriptionId) || !STATUSES.has(status) || reason.length < 5) return json({ error: 'Choose a valid status and provide a reason.' }, 422)
       return await updateSubscriptionStatus(database, session.user.id, subscriptionId, status, reason) ? json({ ok: true }) : json({ error: 'This status transition is not permitted.' }, 409)
+    }
+    if (action === 'subscription.notes') {
+      const subscriptionId = text(body.subscriptionId), notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 4000) : ''
+      if (!SAFE_ID.test(subscriptionId)) return json({ error: 'Subscription not found.' }, 422)
+      return await updateSubscriptionNotes(database, session.user.id, subscriptionId, notes) ? json({ ok: true }) : json({ error: 'Subscription not found.' }, 404)
+    }
+    if (action === 'refund_request.dismiss') {
+      const requestId = text(body.requestId)
+      const result = await database.prepare("UPDATE customer_refund_requests SET status='submitted',updated_at=? WHERE id=? AND status='pending'").bind(Date.now(), requestId).run()
+      if ((result.meta.changes ?? 0) !== 1) return json({ error: 'Refund request not found.' }, 404)
+      await audit(database, session.user.id, 'customer.refund_request_dismissed', 'refund_request', requestId, { reason: 'Refund already handled' })
+      return json({ ok: true })
     }
     if (action === 'subscription.address') {
       const subscriptionId = text(body.subscriptionId)

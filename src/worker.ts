@@ -3,6 +3,7 @@ import { initRequestLifecycleBindings, lifecycleBindingsFromEnv, type LifecycleE
 import { recordOperationalHealth } from '#/lib/health.server'
 import { runRetentionCleanup } from '#/lib/retention.server'
 import { cleanupHomepageMedia } from '#/lib/object-storage.server'
+import { recordCompletedDispatches } from '#/lib/admin/store.server'
 
 export default {
   fetch(request, env, _ctx) {
@@ -29,6 +30,7 @@ export default {
             console.error('offscroll_health_monitor_failed')
           }),
           runRetentionCleanup(bindings.db).catch(()=>console.error('offscroll_retention_cleanup_failed')),
+          recordCompletedDispatches(bindings.db).catch(()=>console.error('offscroll_dispatch_recording_failed')),
           ...(bindings.files?[cleanupHomepageMedia(bindings.db,bindings.files).catch(()=>console.error('homepage_media_cleanup_failed'))]:[]),
         ])
       })().catch(() => {

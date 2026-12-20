@@ -12,6 +12,7 @@ import {
   WHATS_INSIDE,
 } from '#/content/site';
 import { Reveal } from '#/components/Reveal';
+import { useVisiblePlans } from '#/components/sections';
 import { FlipBook } from '#/components/FlipBook';
 import { CTA, EYEBROW, H2, SHELL, scallop } from '#/lib/uiKit';
 import { firstEditionDate, formatLongDate } from '#/lib/dates';
@@ -49,6 +50,7 @@ export function SubscriptionHero() {
 }
 
 export function SubscriptionPlans() {
+  const plans = useVisiblePlans();
   const [currency, setCurrency] = useState<CurrencyCode>("INR");
   const [quantities, setQuantities] = useState<Record<string, number>>(() =>
     Object.fromEntries(PLANS.map((p) => [p.key, 1])),
@@ -94,7 +96,7 @@ export function SubscriptionPlans() {
         </p>
 
         <div className="mt-10 grid gap-6 md:mt-12 md:grid-cols-2 xl:grid-cols-4">
-          {PLANS.map((plan) => {
+          {plans.map((plan) => {
             const quantity = quantities[plan.key] ?? 1;
             const total = plan.priceUsd * quantity;
             const checkoutHref =

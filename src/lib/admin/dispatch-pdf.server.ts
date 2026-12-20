@@ -30,6 +30,7 @@ export function deliveryPrintPdf(rows:DeliveryRow[],title:string){
     const body=rows.slice(start,start+3),height=246
     const blocks=[560,298,36]
     const lines=[`0.5 w 36 543 m 559 543 l S`,text('CUT HERE',275,548,7),`0.5 w 36 281 m 559 281 l S`,text('CUT HERE',275,286,7)]
+    if(!rows.length)lines.push(text('No paid subscribers with an eligible delivery address were found.',54,760,11))
     blocks.forEach((bottom,index)=>{if(body[index])lines.push(...label(body[index],bottom,height));else lines.push(`36 ${bottom} m 559 ${bottom} l 559 ${bottom+height} l 36 ${bottom+height} l h S`)})
     pages.push(lines.join('\n'))
   }

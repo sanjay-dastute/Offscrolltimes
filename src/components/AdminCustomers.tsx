@@ -36,6 +36,11 @@ export function AdminCustomers({mutate,csrf,initialGroup='all'}:{mutate:(payload
     if(!response.ok){setError('Newsletter export could not be downloaded.');return}
     const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='offscroll-newsletter-subscribers.txt';link.click();URL.revokeObjectURL(url)
   }
+  async function downloadCustomerEmails(){
+    const response=await fetch('/api/admin/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dataset:'customers',format:'txt',csrf})})
+    if(!response.ok){setError('Customer emails could not be downloaded.');return}
+    const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='offscroll-customer-emails.txt';link.click();URL.revokeObjectURL(url)
+  }
   async function removeNewsletterSubscriber(subscriber:NewsletterSubscriber){
     if(saving||!window.confirm(`Delete ${subscriber.email} from the newsletter list? This cannot be undone.`))return
     setSaving(true)
@@ -51,7 +56,7 @@ export function AdminCustomers({mutate,csrf,initialGroup='all'}:{mutate:(payload
     {error&&<div role="alert" className="my-4"><p>{error}</p><button className={CTA_OUTLINE} onClick={()=>setRevision(value=>value+1)}>Retry</button></div>}
     {loading&&<p role="status">Loading customers…</p>}
     {!loading&&!error&&data&&<>{status==='newsletter'?<section className="rounded-2xl border border-graphite bg-paper p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-xl font-bold">Newsletter subscribers</h3><p className="mt-1 text-sm">{data.newsletterSubscribers.length} active subscribers. Unsubscribed addresses are excluded.</p></div><button className={CTA} onClick={()=>void downloadSubscribers()}>Download emails (.txt)</button></div><div className="mt-5 grid gap-2">{data.newsletterSubscribers.map(subscriber=><div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rule p-3" key={subscriber.id}><span>{subscriber.email}</span><button disabled={saving} className={CTA_OUTLINE} onClick={()=>void removeNewsletterSubscriber(subscriber)}>Delete</button></div>)}{!data.newsletterSubscribers.length&&<p>No active newsletter subscribers.</p>}</div></section>:<>
-      <p className="mb-4 text-sm">{data.total} users · Page {data.page} of {data.pages}</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm">{data.total} users · Page {data.page} of {data.pages}</p><button className={CTA} onClick={()=>void downloadCustomerEmails()}>Download emails (.txt)</button></div>
       {!data.customers.length&&<p>No customers match these filters.</p>}
       <div className="grid gap-4">{data.customers.map(customer=><article key={customer.user_id} className="rounded-2xl border border-graphite bg-paper p-5">
         <h3 className="text-xl font-bold">{customer.display_name||customer.address?.name||'Name not provided'}</h3>

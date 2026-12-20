@@ -529,8 +529,8 @@ export const CANCELLATION_INFO = {
 };
 
 export const GIFT_INFO = {
-  body: "Buying for someone else? Enter their delivery address instead of your own during checkout, and the subscription ships straight to them.",
-  note: "Want a handwritten note included in the first issue? Message us the details on WhatsApp after checkout.",
+  body: "Buying for someone else? Tick \"This subscription is a gift\" at checkout, enter the recipient's address and an optional gift message, and the subscription ships straight to them.",
+  note: "Your gift message is included with the first issue. Receipts and account updates go to you, not the recipient.",
 };
 
 export const SUBSCRIPTION_FAQ = [

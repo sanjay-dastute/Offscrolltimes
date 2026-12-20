@@ -52,7 +52,7 @@ export async function downloadAdminExport(request:Request){
   if(body?.csrf!==session.csrf)return json({error:'Refresh your admin session and retry.'},403)
   const dataset=typeof body.dataset==='string'?body.dataset:''
   const format=body.format
-  const newsletterText=dataset==='newsletter'&&format==='txt'
+  const newsletterText=(dataset==='newsletter'||dataset==='customers')&&format==='txt'
   if(!Object.hasOwn(queries,dataset)||!ADMIN_EXPORTS.some(item=>item[0]===dataset)||(format!=='csv'&&format!=='json'&&!newsletterText))return json({error:'Choose a valid export and format.'},422)
   try{
     const db=lifecycleBindings().db
@@ -62,7 +62,7 @@ export async function downloadAdminExport(request:Request){
     const raw=await (dataset==='addresses'?statement.bind(Date.now(),Date.now()):statement).raw({columnNames:true})
     const columns=raw[0] as string[]
     const rows=raw.slice(1).map(values=>Object.fromEntries(columns.map((column,index)=>[column,values[index]])))
-    const content=newsletterText?rows.map(row=>String(row.email??'').trim()).filter(Boolean).join('\r\n')+'\r\n':format==='json'?JSON.stringify(rows,null,2):'\uFEFF'+[columns.map(exportCsvCell).join(','),...rows.map(row=>columns.map(column=>exportCsvCell(row[column])).join(','))].join('\r\n')
+    const content=newsletterText?[...new Set(rows.filter(row=>!['deleted','restricted'].includes(String(row.account_state??''))).map(row=>String(row.email??'').trim().toLowerCase()).filter(email=>email&&!email.endsWith('@invalid.local')))].join('\r\n')+'\r\n':format==='json'?JSON.stringify(rows,null,2):'\uFEFF'+[columns.map(exportCsvCell).join(','),...rows.map(row=>columns.map(column=>exportCsvCell(row[column])).join(','))].join('\r\n')
     await audit(db,session.user.id,'data.exported','dataset',dataset,{format,rowCount:rows.length})
     const filename=`offscroll-${dataset}-${new Date().toISOString().slice(0,10)}.${format}`
     return new Response(content,{headers:{'Content-Type':newsletterText?'text/plain; charset=utf-8':format==='csv'?'text/csv; charset=utf-8':'application/json; charset=utf-8','Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})

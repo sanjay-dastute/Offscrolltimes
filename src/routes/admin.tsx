@@ -255,7 +255,7 @@ function AdminPage() {
               />
             )}
             {tab === "overview" && <Overview data={data} />}
-            {data.refundRequests?.length > 0 && <section className="my-5 rounded-xl border border-graphite bg-paper-raised p-5"><h2 className="font-display text-2xl font-bold">Refund requests awaiting review ({data.refundRequests.length})</h2>{data.refundRequests.map(request=><article key={request.id} className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3"><div><strong>{request.contact_email ?? request.subscription_id}</strong><p className="text-sm">Paid {request.currency} {(request.amount_minor/100).toFixed(2)} · Requested {new Date(request.created_at).toLocaleDateString()}</p></div><div className="flex gap-2"><button disabled={busy} className={CTA_OUTLINE} onClick={()=>void approveRefund(request)}>Full refund</button><button disabled={busy} className={CTA_OUTLINE} onClick={()=>void approveRefund(request,true)}>Partial refund</button></div></article>)}</section>}
+            {data.refundRequests?.length > 0 && <section className="my-5 rounded-xl border border-graphite bg-paper-raised p-5"><h2 className="font-display text-2xl font-bold">Refund requests awaiting review ({data.refundRequests.length})</h2>{data.refundRequests.map(request=><article key={request.id} className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3"><div><strong>{request.contact_email ?? request.subscription_id}</strong><p className="text-sm">Paid {request.currency} {(request.amount_minor/100).toFixed(2)} · Requested {new Date(request.created_at).toLocaleDateString()}</p></div><div className="flex gap-2"><button disabled={busy} className={CTA_OUTLINE} onClick={()=>void approveRefund(request)}>Full refund</button><button disabled={busy} className={CTA_OUTLINE} onClick={()=>void approveRefund(request,true)}>Partial refund</button><button disabled={busy} className={CTA_OUTLINE} onClick={()=>{if(window.confirm('Remove this request from the list? Use this when the refund was already processed.'))void mutate({action:'refund_request.dismiss',requestId:request.id})}}>Already refunded · dismiss</button></div></article>)}</section>}
             {tab === "subscriptions" && (
               <Subscriptions data={data} busy={busy} mutate={mutate} />
             )}
@@ -861,6 +861,26 @@ function Subscriptions({
                     {row.copies_fulfilled} fulfilled of {row.copies_total}
                   </p>
                 </div>
+                {row.is_gift ? (
+                  <p className="text-sm col-span-full">
+                    <strong>Gift</strong>{row.gift_from ? ` from ${row.gift_from}` : ""}
+                    {row.gift_message ? ` · “${row.gift_message}”` : ""}
+                  </p>
+                ) : null}
+                <label className="block text-sm font-bold col-span-full">
+                  Notes (private)
+                  <textarea
+                    key={`${row.id}-${row.admin_notes ?? ""}`}
+                    defaultValue={row.admin_notes ?? ""}
+                    maxLength={4000}
+                    placeholder="Remarks or reminders for this subscription"
+                    className="mt-1 block min-h-20 w-full rounded-xl border border-graphite bg-paper p-2 font-normal"
+                    onBlur={(event) => {
+                      if (event.target.value.trim() !== (row.admin_notes ?? "").trim())
+                        void mutate({ action: "subscription.notes", subscriptionId: row.id, notes: event.target.value });
+                    }}
+                  />
+                </label>
                 <div className="flex flex-wrap items-start gap-2">
                   <button disabled={busy} className={CTA_OUTLINE} onClick={() => void cancelWithRefund(row)}>Cancel subscription</button>
                   <button
